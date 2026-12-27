@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VOLTAGE - CUT THE CIRCUIT | Chips.gg</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            chamber: '#050811',
+            reactor: '#091124',
+            voltBlue: '#00d4ff',
+            voltPurple: '#b84dff',
+            voltRed: '#ff2a55',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050811;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      cursor: crosshair;
+    }
+
+    .hud-glass {
+      background: linear-gradient(180deg, rgba(9, 17, 36, 0.84) 0%, rgba(5, 8, 17, 0.90) 100%);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(0, 212, 255, 0.18);
+      box-shadow: 0 10px 35px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .neon-text-blue {
+      text-shadow: 0 0 14px rgba(0, 212, 255, 0.75), 0 0 32px rgba(0, 212, 255, 0.35);
+    }
+
+    .neon-text-purple {
+      text-shadow: 0 0 16px rgba(184, 77, 255, 0.85), 0 0 36px rgba(184, 77, 255, 0.45);
+    }
+
+    .neon-text-red {
+      text-shadow: 0 0 18px rgba(255, 42, 85, 0.9), 0 0 42px rgba(255, 42, 85, 0.5);
+    }
+
+    @keyframes multPulse {
+      0% { transform: scale(1); }
+      35% { transform: scale(1.24); }
+      100% { transform: scale(1); }
+    }
+
+    .mult-pop {
+      animation: multPulse 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes screenFlashRed {
+      0% { opacity: 0.72; }
+      100% { opacity: 0; }
+    }
+
+    .flash-red {
+      animation: screenFlashRed 0.55s ease-out forwards;
+    }
+
+    .btn-start {
+      background: linear-gradient(135deg, #00d4ff 0%, #0284c7 55%, #4f46e5 100%);
+      box-shadow: 0 0 24px rgba(0, 212, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+    .btn-start:hover {
+      filter: brightness(1.1);
+      box-shadow: 0 0 32px rgba(0, 212, 255, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .btn-cashout {
+      background: linear-gradient(135deg, #10b981 0%, #059669 50%, #00d4ff 150%);
+      box-shadow: 0 0 26px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+    .btn-cashout:hover {
+      filter: brightness(1.12);
+      box-shadow: 0 0 36px rgba(16, 185, 129, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    /* Custom subtle scrollbars inside config modal */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(9, 17, 36, 0.6);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(0, 212, 255, 0.35);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="bg-chamber text-slate-100 antialiased">
+  <!-- Primary Interactive Reactor & Swipe Canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Overload Red Flash Layer -->
+  <div id="overload-flash" class="pointer-events-none fixed inset-0 z-10 bg-voltRed opacity-0"></div>
+
+  <!-- Top HUD Bar -->
+  <header class="fixed top-0 left-0 right-0 z-20 pointer-events-none px-3 pt-3 sm:px-5 sm:pt-4">
+    <div class="mx-auto max-w-6xl flex items-center justify-between gap-2">
+      <!-- Left: Chips.gg Badge + VOLTAGE Title -->
+      <div class="pointer-events-auto hud-glass rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2.5 sm:gap-3">
+        <div class="flex items-center gap-1.5 rounded-xl bg-voltBlue/15 border border-voltBlue/40 px-2 py-1">
+          <span class="h-2 w-2 rounded-full bg-voltBlue animate-pulse"></span>
+          <span class="font-mono text-[11px] sm:text-xs font-extrabold tracking-wider text-voltBlue">CHIPS.GG</span>
+        </div>
+        <div class="leading-none">
+          <div class="text-sm sm:text-base font-black tracking-[0.18em] text-white neon-text-blue">VOLTAGE</div>
+          <div class="hidden sm:block text-[10px] font-mono tracking-widest text-slate-400 uppercase mt-0.5">Cut The Circuit</div>
+        </div>
+      </div>
+
+      <!-- Center: Multiplier Readout -->
+      <div id="multiplier-pill" class="pointer-events-auto hud-glass rounded-2xl px-4 py-1.5 sm:px-6 sm:py-2 flex flex-col items-center justify-center min-w-[116px] sm:min-w-[152px] border-voltBlue/35 transition-colors duration-300">
+        <span class="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.22em] text-slate-400">Multiplier</span>
+        <span id="multiplier-value" class="font-mono text-xl sm:text-3xl font-extrabold tracking-tight text-voltBlue neon-text-blue leading-tight">1.00x</span>
+      </div>
+
+      <!-- Right: Audio Mute Toggle + Config Drawer Toggle -->
+      <div class="pointer-events-auto flex items-center gap-2">
+        <button id="btn-audio" type="button" aria-label="Toggle audio" title="Toggle Audio"
+          class="hud-glass rounded-xl p-2.5 sm:px-3.5 sm:py-2.5 text-slate-200 hover:text-voltBlue hover:border-voltBlue/50 transition flex items-center gap-1.5">
+          <svg id="icon-audio-on" class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <svg id="icon-audio-off" class="w-4 h-4 sm:w-5 sm:h-5 hidden text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+          <span id="audio-label" class="hidden md:inline text-xs font-mono font-semibold">SFX ON</span>
+        </button>
+
+        <button id="btn-config" type="button" aria-label="Open configuration" title="Configure Parameters"
+          class="hud-glass rounded-xl p-2.5 sm:px-3.5 sm:py-2.5 text-slate-200 hover:text-voltPurple hover:border-voltPurple/50 transition flex items-center gap-1.5">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span class="hidden md:inline text-xs font-mono font-semibold">CONFIG</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Center Overlay: IDLE Intro / CASHED_OUT / LOST -->
+  <div id="overlay-layer" class="fixed inset-0 z-20 pointer-events-none flex items-center justify-center px-4">
+    <!-- IDLE Intro Card -->
+    <div id="card-idle" class="pointer-events-auto hud-glass rounded-3xl max-w-md w-full p-6 sm:p-8 text-center border-voltBlue/30">
+      <div class="inline-flex items-center gap-2 rounded-full bg-voltBlue/10 border border-voltBlue/30 px-3 py-1 text-[11px] font-mono font-bold tracking-widest text-voltBlue mb-4">
+        <span class="h-1.5 w-1.5 rounded-full bg-voltBlue"></span>
+        CHIPS.GG ARCADE PROTOTYPE
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-black tracking-[0.16em] text-white neon-text-blue">VOLTAGE</h1>
+      <p class="mt-1 font-mono text-xs sm:text-sm font-bold tracking-[0.26em] text-voltPurple uppercase">Cut The Circuit</p>
+      <p class="mt-4 text-sm text-slate-300 leading-relaxed">
+        Keep the current flowing. One wrong connection and everything goes dark. Collect energy. Avoid overload. Cash out before the system collapses.
+      </p>
+
+      <!-- Legend Pills -->
+      <div class="mt-5 grid grid-cols-3 gap-2 text-left">
+        <div class="rounded-2xl bg-slate-950/70 border border-voltBlue/30 p-2.5">
+          <div class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-full bg-voltBlue shadow-[0_0_8px_#00d4ff]"></span>
+            <span class="text-[11px] font-mono font-bold text-voltBlue">BLUE</span>
+          </div>
+          <p class="mt-1 text-[10px] text-slate-400 leading-snug">Stable rise</p>
+        </div>
+        <div class="rounded-2xl bg-slate-950/70 border border-voltPurple/35 p-2.5">
+          <div class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-full bg-voltPurple shadow-[0_0_8px_#b84dff]"></span>
+            <span class="text-[11px] font-mono font-bold text-voltPurple">PURPLE</span>
+          </div>
+          <p class="mt-1 text-[10px] text-slate-400 leading-snug">High surge</p>
+        </div>
+        <div class="rounded-2xl bg-slate-950/70 border border-voltRed/35 p-2.5">
+          <div class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-full bg-voltRed shadow-[0_0_8px_#ff2a55]"></span>
+            <span class="text-[11px] font-mono font-bold text-voltRed">RED</span>
+          </div>
+          <p class="mt-1 text-[10px] text-slate-400 leading-snug">Overload</p>
+        </div>
+      </div>
+
+      <div class="mt-5 grid grid-cols-3 gap-2 rounded-2xl bg-slate-950/60 border border-white/10 p-3 font-mono">
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase">Balance</div>
+          <div id="idle-balance" class="text-sm font-bold text-white mt-0.5">$1,000.00</div>
+        </div>
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase">Bet</div>
+          <div id="idle-bet" class="text-sm font-bold text-voltBlue mt-0.5">$10.00</div>
+        </div>
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase">Potential</div>
+          <div id="idle-payout" class="text-sm font-bold text-emerald-400 mt-0.5">$10.00</div>
+        </div>
+      </div>
+
+      <button id="btn-start-overlay" type="button" class="mt-6 w-full btn-start rounded-2xl py-3.5 text-sm font-black tracking-[0.2em] text-white uppercase transition active:scale-[0.98]">
+        START ROUND
+      </button>
+    </div>
+
+    <!-- CASHED OUT Card -->
+    <div id="card-cashout" class="hidden pointer-events-auto hud-glass rounded-3xl max-w-md w-full p-6 sm:p-8 text-center border-emerald-400/40">
+      <div class="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 border border-emerald-400/40 px-3 py-1 text-[11px] font-mono font-bold tracking-widest text-emerald-300 mb-3">
+        REACTOR SECURED
+      </div>
+      <h2 class="text-3xl sm:text-4xl font-black tracking-[0.12em] text-emerald-300">CASHED OUT</h2>
+      <div id="cashout-payout" class="mt-3 font-mono text-4xl sm:text-5xl font-extrabold text-white">$0.00</div>
+      <div class="mt-5 grid grid-cols-2 gap-3 rounded-2xl bg-slate-950/65 border border-white/10 p-3.5 font-mono">
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase">Final Multiplier</div>
+          <div id="cashout-mult" class="text-lg font-bold text-voltBlue mt-0.5">1.00x</div>
+        </div>
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase">Nodes Collected</div>
+          <div id="cashout-nodes" class="text-lg font-bold text-voltPurple mt-0.5">0</div>
+        </div>
+      </div>
+      <button id="btn-play-again-win" type="button" class="mt-6 w-full btn-cashout rounded-2xl py-3.5 text-sm font-black tracking-[0.2em] text-white uppercase transition active:scale-[0.98]">
+        PLAY AGAIN
+      </button>
+    </div>
+
+    <!-- OVERLOAD / LOST Card -->
+    <div id="card-lost" class="hidden pointer-events-auto hud-glass rounded-3xl max-w-md w-full p-6 sm:p-8 text-center border-voltRed/50">
+      <div class="inline-flex items-center gap-2 rounded-full bg-voltRed/15 border border-voltRed/40 px-3 py-1 text-[11px] font-mono font-bold tracking-widest text-voltRed mb-3">
+        UNSTABLE ARC DETECTED
+      </div>
+      <h2 class="text-3xl sm:text-4xl font-black tracking-[0.16em] text-voltRed neon-text-red">OVERLOAD</h2>
+      <p class="mt-2 text-xs sm:text-sm text-slate-300">Red node triggered an instant circuit collapse.</p>
+      <div class="mt-5 grid grid-cols-3 gap-2 rounded-2xl bg-slate-950/70 border border-voltRed/25 p-3 font-mono">
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase">Lost Bet</div>
+          <div id="lost-bet" class="text-sm sm:text-base font-bold text-voltRed mt-0.5">$10.00</div>
+        </div>
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase">Peak Mult</div>
+          <div id="lost-mult" class="text-sm sm:text-base font-bold text-slate-200 mt-0.5">1.00x</div>
+        </div>
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase">Nodes Cut</div>
+          <div id="lost-nodes" class="text-sm sm:text-base font-bold text-slate-200 mt-0.5">0</div>
+        </div>
+      </div>
+      <button id="btn-play-again-lose" type="button" class="mt-6 w-full rounded-2xl py-3.5 text-sm font-black tracking-[0.2em] text-white uppercase bg-gradient-to-r from-voltRed to-rose-700 hover:brightness-110 transition active:scale-[0.98] shadow-[0_0_24px_rgba(255,42,85,0.45)]">
+        PLAY AGAIN
+      </button>
+    </div>
+  </div>
+
+  <!-- Bottom HUD Bar -->
+  <footer class="fixed bottom-0 left-0 right-0 z-20 pointer-events-none px-3 pb-3 sm:px-5 sm:pb-4">
+    <div class="mx-auto max-w-5xl hud-glass rounded-2xl p-3 sm:p-4 pointer-events-auto flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+      <!-- Balance & Potential Payout -->
+      <div class="flex items-center justify-between lg:justify-start gap-4 sm:gap-6 px-1">
+        <div>
+          <div class="text-[10px] font-mono uppercase tracking-widest text-slate-400">Balance</div>
+          <div id="hud-balance" class="font-mono text-base sm:text-lg font-extrabold text-white">$1,000.00</div>
+        </div>
+        <div class="h-8 w-px bg-white/10"></div>
+        <div>
+          <div class="text-[10px] font-mono uppercase tracking-widest text-slate-400">Potential Payout</div>
+          <div id="hud-payout" class="font-mono text-base sm:text-lg font-extrabold text-emerald-400">$10.00</div>
+        </div>
+      </div>
+
+      <!-- Bet Controls -->
+      <div class="flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2">
+        <div class="flex items-center rounded-xl bg-slate-950/80 border border-white/10 px-2 py-1">
+          <span class="font-mono text-xs text-slate-400 mr-1">$</span>
+          <input id="bet-input" type="number" min="1" step="1" value="10"
+            class="w-16 sm:w-20 bg-transparent font-mono text-sm font-bold text-white focus:outline-none" />
+        </div>
+        <button data-bet-action="half" type="button" class="bet-ctrl rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/10 px-2.5 py-1.5 font-mono text-xs font-bold text-slate-200 transition">1/2</button>
+        <button data-bet-action="double" type="button" class="bet-ctrl rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/10 px-2.5 py-1.5 font-mono text-xs font-bold text-slate-200 transition">2x</button>
+        <button data-bet-preset="5" type="button" class="bet-ctrl rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/10 px-2.5 py-1.5 font-mono text-xs font-bold text-slate-300 transition">$5</button>
+        <button data-bet-preset="25" type="button" class="bet-ctrl rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/10 px-2.5 py-1.5 font-mono text-xs font-bold text-slate-300 transition">$25</button>
+        <button data-bet-preset="100" type="button" class="bet-ctrl rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/10 px-2.5 py-1.5 font-mono text-xs font-bold text-slate-300 transition">$100</button>
+      </div>
+
+      <!-- Primary Action Button: START / CASH OUT -->
+      <div class="lg:min-w-[190px]">
+        <button id="btn-primary-action" type="button"
+          class="w-full btn-start rounded-xl px-6 py-3 font-mono text-sm font-black tracking-[0.16em] text-white uppercase transition active:scale-[0.98]">
+          START
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Collapsible Config Modal -->
+  <div id="config-modal" class="hidden fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="hud-glass rounded-3xl max-w-lg w-full max-h-[86vh] flex flex-col border-voltPurple/35 overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-white/10">
+        <div>
+          <h3 class="text-base font-extrabold tracking-wider text-white uppercase">Reactor Configuration</h3>
+          <p class="text-[11px] font-mono text-slate-400">Prototype tuning only. Production outcomes must be server-authoritative.</p>
+        </div>
+        <button id="btn-close-config" type="button" class="rounded-xl p-2 text-slate-400 hover:text-white hover:bg-white/10 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto custom-scroll space-y-5 text-xs font-mono">
+        <!-- Difficulty Presets -->
+        <div>
+          <label class="block text-slate-300 uppercase tracking-wider mb-2">Difficulty Preset</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button data-preset="low" type="button" class="preset-btn rounded-xl py-2 border border-white/15 bg-slate-900/70 hover:border-voltBlue text-slate-200 transition">LOW</button>
+            <button data-preset="standard" type="button" class="preset-btn rounded-xl py-2 border border-voltBlue bg-voltBlue/15 text-voltBlue font-bold transition">STANDARD</button>
+            <button data-preset="high" type="button" class="preset-btn rounded-xl py-2 border border-white/15 bg-slate-900/70 hover:border-voltRed text-slate-200 transition">HIGH</button>
+          </div>
+        </div>
+
+        <!-- Spawn Rate -->
+        <div>
+          <div class="flex justify-between text-slate-300 mb-1">
+            <span>Spawn Interval (ms)</span>
+            <span id="cfg-spawn-val" class="text-voltBlue">620ms</span>
+          </div>
+          <input id="cfg-spawn" type="range" min="250" max="1400" step="20" value="620" class="w-full accent-voltBlue" />
+        </div>
+
+        <!-- Node Weights -->
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <div class="flex justify-between text-voltBlue mb-1">
+              <span>Blue %</span>
+              <span id="cfg-blue-val">55</span>
+            </div>
+            <input id="cfg-blue" type="range" min="10" max="90" step="1" value="55" class="w-full accent-voltBlue" />
+          </div>
+          <div>
+            <div class="flex justify-between text-voltPurple mb-1">
+              <span>Purple %</span>
+              <span id="cfg-purple-val">23</span>
+            </div>
+            <input id="cfg-purple" type="range" min="5" max="60" step="1" value="23" class="w-full accent-voltPurple" />
+          </div>
+          <div>
+            <div class="flex justify-between text-voltRed mb-1">
+              <span>Red %</span>
+              <span id="cfg-red-val">22</span>
+            </div>
+            <input id="cfg-red" type="range" min="5" max="60" step="1" value="22" class="w-full accent-voltRed" />
+          </div>
+        </div>
+
+        <!-- Multiplier Increments -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-voltBlue mb-1">Blue Step (+x)</label>
+            <input id="cfg-blue-step" type="number" step="0.05" min="0.02" max="2" value="0.16"
+              class="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-white" />
+          </div>
+          <div>
+            <label class="block text-voltPurple mb-1">Purple Step (+x)</label>
+            <input id="cfg-purple-step" type="number" step="0.05" min="0.05" max="5" value="0.45"
+              class="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-white" />
+          </div>
+        </div>
+
+        <!-- Optional JSON Preview Toggle -->
+        <div>
+          <button id="btn-toggle-json" type="button" class="text-voltBlue hover:underline text-[11px]">Toggle JSON View</button>
+          <pre id="cfg-json-view" class="hidden mt-2 rounded-xl bg-slate-950 border border-white/10 p-3 text-[10px] text-slate-300 overflow-x-auto"></pre>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-3 px-5 py-4 border-t border-white/10 bg-slate-950/50">
+        <button id="btn-reset-config" type="button" class="rounded-xl px-4 py-2.5 font-mono text-xs font-bold text-slate-300 border border-white/15 hover:bg-white/5 transition">
+          RESET DEFAULTS
+        </button>
+        <button id="btn-save-config" type="button" class="btn-start rounded-xl px-5 py-2.5 font-mono text-xs font-bold text-white transition">
+          SAVE CONFIG
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * VOLTAGE - CUT THE CIRCUIT
+     * Architectural Note:
+     * Visual rendering, particle bursts, circuit illumination, and swipe collision are
+     * separated from `OutcomeEngine` so that in production all random outcomes, node
+     * probabilities, multiplier progressions, and payouts can be replaced by a
+     * server-authoritative, independently verifiable backend.
+     */
+
+    const STORAGE_KEY_CONFIG = 'voltage_chips_config_v1';
+    const STORAGE_KEY_BALANCE = 'voltage_chips_balance_v1';
+
+    const DEFAULT_CONFIG = {
+      difficulty: 'standard',
+      spawnIntervalMs: 620,
+      weights: { blue: 55, purple: 23, red: 22 },
+      multipliers: { blueStep: 0.16, purpleStep: 0.45, curveExponent: 1.04 }
+    };
+
+    const DIFFICULTY_PRESETS = {
+      low: { spawnIntervalMs: 740, weights: { blue: 66, purple: 20, red: 14 }, multipliers: { blueStep: 0.11, purpleStep: 0.30, curveExponent: 1.02 } },
+      standard: { spawnIntervalMs: 620, weights: { blue: 55, purple: 23, red: 22 }, multipliers: { blueStep: 0.16, purpleStep: 0.45, curveExponent: 1.04 } },
+      high: { spawnIntervalMs: 470, weights: { blue: 42, purple: 26, red: 32 }, multipliers: { blueStep: 0.25, purpleStep: 0.72, curveExponent: 1.08 } }
+    };
+
+    // =========================================================================
+    // 1. SYNTHESIZED WEB AUDIO ENGINE
+    // =========================================================================
+    class AudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.humOsc = null;
+        this.humGain = null;
+        this.unlocked = false;
+      }
+
+      unlock() {
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            this.ctx = new AudioCtx();
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+          this.unlocked = true;
+        } catch (_) {}
+      }
+
+      setMuted(muted) {
+        this.muted = muted;
+        if (this.humGain && this.ctx) {
+          this.humGain.gain.setTargetAtTime(muted ? 0 : 0.035, this.ctx.currentTime, 0.08);
+        }
+      }
+
+      startHum() {
+        if (!this.ctx || this.humOsc) return;
+        try {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          const filter = this.ctx.createBiquadFilter();
+          osc.type = 'sawtooth';
+          osc.frequency.value = 56;
+          filter.type = 'lowpass';
+          filter.frequency.value = 150;
+          gain.gain.value = this.muted ? 0 : 0.03;
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          this.humOsc = osc;
+          this.humGain = gain;
+        } catch (_) {}
+      }
+
+      updateHumIntensity(progress) {
+        if (!this.humOsc || !this.humGain || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        this.humOsc.frequency.setTargetAtTime(56 + progress * 48, t, 0.2);
+        if (!this.muted) {
+          this.humGain.gain.setTargetAtTime(0.03 + progress * 0.045, t, 0.2);
+        }
+      }
+
+      stopHum() {
+        if (!this.humOsc) return;
+        try {
+          this.humOsc.stop();
+          this.humOsc.disconnect();
+        } catch (_) {}
+        this.humOsc = null;
+        this.humGain = null;
+      }
+
+      playTone(freq, endFreq, duration, type = 'sine', volume = 0.08, delay = 0) {
+        if (this.muted || !this.ctx) return;
+        try {
+          const now = this.ctx.currentTime + delay;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (endFreq !== null) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+          }
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        } catch (_) {}
+      }
+
+      spawnBlip() {
+        this.playTone(320 + Math.random() * 140, 480, 0.07, 'triangle', 0.022);
+      }
+
+      collectBlue(multiplier) {
+        const pitchBoost = Math.min(420, (multiplier - 1) * 110);
+        this.playTone(540 + pitchBoost, 960 + pitchBoost, 0.16, 'sine', 0.08);
+        this.playTone(880 + pitchBoost, 1320 + pitchBoost, 0.12, 'triangle', 0.04, 0.03);
+      }
+
+      collectPurple(multiplier) {
+        const pitchBoost = Math.min(520, (multiplier - 1) * 130);
+        this.playTone(420 + pitchBoost, 1180 + pitchBoost, 0.24, 'sawtooth', 0.055);
+        this.playTone(760 + pitchBoost, 1520 + pitchBoost, 0.22, 'sine', 0.085, 0.04);
+      }
+
+      startRound() {
+        this.unlock();
+        this.startHum();
+        this.playTone(180, 620, 0.28, 'triangle', 0.07);
+      }
+
+      cashout() {
+        this.stopHum();
+        this.playTone(523.25, 523.25, 0.35, 'triangle', 0.09, 0);
+        this.playTone(659.25, 659.25, 0.35, 'triangle', 0.09, 0.07);
+        this.playTone(783.99, 1046.5, 0.45, 'sine', 0.10, 0.14);
+      }
+
+      overload() {
+        this.stopHum();
+        this.playTone(190, 38, 0.65, 'sawtooth', 0.16, 0);
+        this.playTone(120, 28, 0.75, 'square', 0.09, 0.05);
+      }
+    }
+
+    // =========================================================================
+    // 2. MODULAR OUTCOME ENGINE (Production: Replace with Server Verification)
+    // =========================================================================
+    class OutcomeEngine {
+      constructor(config) {
+        this.config = config;
+        this.reset();
+      }
+
+      setConfig(config) {
+        this.config = config;
+      }
+
+      reset() {
+        this.multiplier = 1.0;
+        this.nodesCollected = 0;
+        this.blueCount = 0;
+        this.purpleCount = 0;
+      }
+
+      rollNodeType() {
+        const w = this.config.weights;
+        const total = Math.max(1, w.blue + w.purple + w.red);
+        const r = Math.random() * total;
+        if (r < w.blue) return 'blue';
+        if (r < w.blue + w.purple) return 'purple';
+        return 'red';
+      }
+
+      applyCollection(type) {
+        if (type === 'red') {
+          return { fatal: true, multiplier: this.multiplier };
+        }
+        this.nodesCollected += 1;
+        const curve = Math.pow(this.config.multipliers.curveExponent || 1.0, Math.min(this.nodesCollected, 18));
+        if (type === 'blue') {
+          this.blueCount += 1;
+          this.multiplier = +(this.multiplier + this.config.multipliers.blueStep * curve).toFixed(2);
+        } else if (type === 'purple') {
+          this.purpleCount += 1;
+          this.multiplier = +(this.multiplier + this.config.multipliers.purpleStep * curve).toFixed(2);
+        }
+        return { fatal: false, multiplier: this.multiplier };
+      }
+    }
+
+    // =========================================================================
+    // 3. PROCEDURAL CIRCUIT NETWORK & VISUAL ENGINE
+    // =========================================================================
+    class CircuitNetwork {
+      constructor() {
+        this.branches = [];
+        this.pulses = [];
+        this.energyLevel = 0; // 0.0 -> 1.0 persistent across round
+        this.distortion = 0; // 0.0 -> 1.0 during overload
+        this.shutdownFade = 0;
+      }
+
+      build(width, height) {
+        this.branches = [];
+        this.pulses = [];
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+        const ringCount = 3;
+        const spokes = 10;
+
+        // Concentric reactor rings + radial bus lines + orthogonal sub-traces
+        for (let r = 1; r <= ringCount; r++) {
+          const radius = Math.min(width, height) * (0.14 * r + 0.04);
+          const segments = spokes * 2;
+          for (let i = 0; i < segments; i++) {
+            const a1 = (i / segments) * Math.PI * 2;
+            const a2 = ((i + 1) / segments) * Math.PI * 2;
+            const pts = [
+              { x: cx + Math.cos(a1) * radius, y: cy + Math.sin(a1) * radius },
+              { x: cx + Math.cos(a2) * radius, y: cy + Math.sin(a2) * radius }
+            ];
+            this.branches.push({
+              pts,
+              tier: r,
+              lit: r === 1 && i % 4 === 0 ? 0.55 : 0,
+              targetLit: r === 1 && i % 4 === 0 ? 0.55 : 0,
+              purpleSurge: 0
+            });
+          }
+        }
+
+        for (let s = 0; s < spokes; s++) {
+          const angle = (s / spokes) * Math.PI * 2;
+          const rInner = Math.min(width, height) * 0.08;
+          const rOuter = Math.max(width, height) * 0.62;
+          const midR = (rInner + rOuter) * 0.52;
+          const bendAngle = angle + (s % 2 === 0 ? 0.14 : -0.14);
+          const pts = [
+            { x: cx + Math.cos(angle) * rInner, y: cy + Math.sin(angle) * rInner },
+            { x: cx + Math.cos(angle) * midR, y: cy + Math.sin(angle) * midR },
+            { x: cx + Math.cos(bendAngle) * rOuter, y: cy + Math.sin(bendAngle) * rOuter }
+          ];
+          this.branches.push({
+            pts,
+            tier: 2,
+            lit: s < 2 ? 0.35 : 0,
+            targetLit: s < 2 ? 0.35 : 0,
+            purpleSurge: 0
+          });
+        }
+      }
+
+      resetProgression() {
+        this.energyLevel = 0;
+        this.distortion = 0;
+        this.shutdownFade = 0;
+        this.pulses = [];
+        this.branches.forEach((b, idx) => {
+          b.lit = b.tier === 1 && idx % 5 === 0 ? 0.45 : 0;
+          b.targetLit = b.lit;
+          b.purpleSurge = 0;
+        });
+      }
+
+      energizeFromPoint(x, y, type, width, height) {
+        const boost = type === 'purple' ? 0.16 : 0.09;
+        this.energyLevel = Math.min(1, this.energyLevel + boost);
+
+        // Illuminate branches closest to the cut point
+        const radius = type === 'purple' ? 320 : 210;
+        let litCount = 0;
+        for (const b of this.branches) {
+          const mid = b.pts[Math.floor(b.pts.length / 2)];
+          const dist = Math.hypot(mid.x - x, mid.y - y);
+          if (dist < radius || Math.random() < this.energyLevel * 0.25) {
+            b.targetLit = Math.min(1, Math.max(b.targetLit, 0.75 + this.energyLevel * 0.25));
+            if (type === 'purple') {
+              b.purpleSurge = 1;
+            }
+            litCount++;
+          }
+        }
+
+        // Spawn traveling electrical pulses along branches
+        const pulseCount = type === 'purple' ? 7 : 3;
+        for (let i = 0; i < pulseCount; i++) {
+          const branch = this.branches[Math.floor(Math.random() * this.branches.length)];
+          if (!branch) continue;
+          this.pulses.push({
+            branch,
+            t: 0,
+            speed: (0.7 + Math.random() * 0.9) * (1 + this.energyLevel * 1.1),
+            color: type === 'purple' ? '#b84dff' : '#00d4ff',
+            width: type === 'purple' ? 4.2 : 2.6
+          });
+        }
+
+        // Ambient extra pulses proportional to energyLevel
+        if (Math.random() < 0.65 && this.pulses.length < 70) {
+          const b = this.branches[Math.floor(Math.random() * this.branches.length)];
+          if (b) {
+            this.pulses.push({
+              branch: b,
+              t: 0,
+              speed: 0.6 + this.energyLevel * 1.2,
+              color: this.energyLevel > 0.55 && Math.random() < 0.45 ? '#b84dff' : '#00d4ff',
+              width: 2.2
+            });
+          }
+        }
+      }
+
+      triggerOverload() {
+        this.distortion = 1.0;
+      }
+
+      triggerShutdown() {
+        this.shutdownFade = 1.0;
+      }
+
+      update(dt) {
+        this.distortion = Math.max(0, this.distortion - dt * 1.4);
+        this.shutdownFade = Math.max(0, this.shutdownFade - dt * 0.85);
+
+        for (const b of this.branches) {
+          b.lit += (b.targetLit - b.lit) * Math.min(1, dt * 4.5);
+          b.purpleSurge = Math.max(0, b.purpleSurge - dt * 1.6);
+        }
+
+        for (let i = this.pulses.length - 1; i >= 0; i--) {
+          const p = this.pulses[i];
+          p.t += dt * p.speed;
+          if (p.t >= 1) {
+            this.pulses.splice(i, 1);
+          }
+        }
+      }
+
+      draw(ctx, width, height, time) {
+        const cx = width * 0.5;
+        const cy = height * 0.5;
+        const jitterX = this.distortion > 0 ? (Math.random() - 0.5) * 24 * this.distortion : 0;
+        const jitterY = this.distortion > 0 ? (Math.random() - 0.5) * 24 * this.distortion : 0;
+
+        ctx.save();
+        ctx.translate(jitterX, jitterY);
+
+        // Background chamber radial glow
+        const bgGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(width, height) * 0.65);
+        const reactorAlpha = (0.14 + this.energyLevel * 0.28) * (1 - this.shutdownFade * 0.6);
+        if (this.distortion > 0.2) {
+          bgGrad.addColorStop(0, `rgba(255, 42, 85, ${0.32 * this.distortion})`);
+        } else {
+          bgGrad.addColorStop(0, `rgba(0, 212, 255, ${reactorAlpha})`);
+          bgGrad.addColorStop(0.45, `rgba(184, 77, 255, ${reactorAlpha * 0.35})`);
+        }
+        bgGrad.addColorStop(1, 'rgba(5, 8, 17, 0)');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(-40, -40, width + 80, height + 80);
+
+        // Draw circuit branches
+        for (const b of this.branches) {
+          ctx.beginPath();
+          ctx.moveTo(b.pts[0].x, b.pts[0].y);
+          for (let i = 1; i < b.pts.length; i++) {
+            ctx.lineTo(b.pts[i].x, b.pts[i].y);
+          }
+
+          // Base dormant trace
+          ctx.strokeStyle = 'rgba(30, 58, 95, 0.32)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          // Illuminated persistent trace
+          if (b.lit > 0.03) {
+            const isPurple = b.purpleSurge > 0.15 || (this.energyLevel > 0.68 && b.tier === 3);
+            ctx.strokeStyle = isPurple
+              ? `rgba(184, 77, 255, ${0.22 + b.lit * 0.62})`
+              : `rgba(0, 212, 255, ${0.22 + b.lit * 0.58})`;
+            ctx.lineWidth = 1.5 + b.lit * 2.2;
+            ctx.shadowColor = isPurple ? '#b84dff' : '#00d4ff';
+            ctx.shadowBlur = b.lit * 14;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+          }
+        }
+
+        // Draw traveling current pulses
+        for (const p of this.pulses) {
+          const pts = p.branch.pts;
+          const segCount = pts.length - 1;
+          const scaled = p.t * segCount;
+          const idx = Math.min(segCount - 1, Math.floor(scaled));
+          const localT = scaled - idx;
+          const a = pts[idx];
+          const b = pts[idx + 1];
+          const px = a.x + (b.x - a.x) * localT;
+          const py = a.y + (b.y - a.y) * localT;
+
+          ctx.beginPath();
+          ctx.arc(px, py, p.width, 0, Math.PI * 2);
+          ctx.fillStyle = p.color;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 14;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+
+        // Central Energy Reactor Core
+        const coreRadius = 26 + this.energyLevel * 22 + Math.sin(time * (3.5 + this.energyLevel * 6)) * 4;
+        const coreGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, coreRadius * 2.2);
+        if (this.distortion > 0.2) {
+          coreGrad.addColorStop(0, '#ffffff');
+          coreGrad.addColorStop(0.35, '#ff2a55');
+          coreGrad.addColorStop(1, 'rgba(255, 42, 85, 0)');
+        } else {
+          coreGrad.addColorStop(0, '#ffffff');
+          coreGrad.addColorStop(0.3, this.energyLevel > 0.55 ? '#b84dff' : '#00d4ff');
+          coreGrad.addColorStop(1, 'rgba(0, 212, 255, 0)');
+        }
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, coreRadius * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 4. CONTINUOUS SWIPE COLLISION (Segment-to-Circle Distance)
+    // =========================================================================
+    function segmentCircleIntersect(x1, y1, x2, y2, cx, cy, r) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) {
+        return Math.hypot(cx - x1, cy - y1) <= r;
+      }
+      let t = ((cx - x1) * dx + (cy - y1) * dy) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+      const projX = x1 + t * dx;
+      const projY = y1 + t * dy;
+      return Math.hypot(cx - projX, cy - projY) <= r;
+    }
+
+    // =========================================================================
+    // 5. MAIN GAME CONTROLLER
+    // =========================================================================
+    class VoltageGame {
+      constructor() {
+        this.canvas = document.getElementById('game-canvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.audio = new AudioEngine();
+        this.config = this.loadConfig();
+        this.outcome = new OutcomeEngine(this.config);
+        this.circuit = new CircuitNetwork();
+
+        this.state = 'IDLE'; // IDLE | ACTIVE | CASHED_OUT | LOST
+        this.balance = this.loadBalance();
+        this.bet = 10;
+        this.activeBet = 10;
+        this.peakMultiplier = 1.0;
+
+        this.nodes = [];
+        this.particles = [];
+        this.shockwaves = [];
+        this.trail = [];
+        this.pointerDown = false;
+        this.spawnTimerMs = 0;
+        this.lastFrameTime = performance.now();
+        this.elapsed = 0;
+
+        this.resize();
+        this.bindEvents();
+        this.syncConfigUI();
+        this.updateHUD();
+        this.loop(this.lastFrameTime);
+      }
+
+      loadConfig() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY_CONFIG);
+          if (!raw) return structuredClone(DEFAULT_CONFIG);
+          const parsed = JSON.parse(raw);
+          return {
+            difficulty: parsed.difficulty || 'standard',
+            spawnIntervalMs: Number(parsed.spawnIntervalMs) || 620,
+            weights: {
+              blue: Number(parsed.weights?.blue ?? 55),
+              purple: Number(parsed.weights?.purple ?? 23),
+              red: Number(parsed.weights?.red ?? 22)
+            },
+            multipliers: {
+              blueStep: Number(parsed.multipliers?.blueStep ?? 0.16),
+              purpleStep: Number(parsed.multipliers?.purpleStep ?? 0.45),
+              curveExponent: Number(parsed.multipliers?.curveExponent ?? 1.04)
+            }
+          };
+        } catch (_) {
+          return structuredClone(DEFAULT_CONFIG);
+        }
+      }
+
+      saveConfig(cfg) {
+        this.config = cfg;
+        this.outcome.setConfig(cfg);
+        try {
+          localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(cfg));
+        } catch (_) {}
+        this.syncConfigUI();
+      }
+
+      loadBalance() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY_BALANCE);
+          const val = raw ? parseFloat(raw) : 1000;
+          return Number.isFinite(val) && val >= 0 ? val : 1000;
+        } catch (_) {
+          return 1000;
+        }
+      }
+
+      saveBalance() {
+        try {
+          localStorage.setItem(STORAGE_KEY_BALANCE, String(this.balance.toFixed(2)));
+        } catch (_) {}
+      }
+
+      resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.width = window.innerWidth;
+        this.height = window.innerHeight;
+        this.canvas.width = Math.floor(this.width * dpr);
+        this.canvas.height = Math.floor(this.height * dpr);
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.circuit.build(this.width, this.height);
+      }
+
+      bindEvents() {
+        window.addEventListener('resize', () => this.resize());
+
+        // Pointer / Touch swipe interaction
+        const getPos = (e) => {
+          const rect = this.canvas.getBoundingClientRect();
+          return { x: e.clientX - rect.left, y: e.clientY - rect.top, t: performance.now() };
+        };
+
+        this.canvas.addEventListener('pointerdown', (e) => {
+          this.audio.unlock();
+          this.pointerDown = true;
+          const pt = getPos(e);
+          this.trail = [pt];
+          this.checkSwipeSegment(pt, pt);
+        });
+
+        this.canvas.addEventListener('pointermove', (e) => {
+          if (!this.pointerDown) return;
+          const pt = getPos(e);
+          const prev = this.trail[this.trail.length - 1] || pt;
+          this.trail.push(pt);
+          if (this.trail.length > 26) this.trail.shift();
+          this.checkSwipeSegment(prev, pt);
+        });
+
+        const endSwipe = () => {
+          this.pointerDown = false;
+        };
+        this.canvas.addEventListener('pointerup', endSwipe);
+        this.canvas.addEventListener('pointercancel', endSwipe);
+
+        // Primary Start / Cashout button
+        document.getElementById('btn-primary-action').addEventListener('click', () => {
+          if (this.state === 'ACTIVE') {
+            this.cashout();
+          } else {
+            this.startRound();
+          }
+        });
+
+        document.getElementById('btn-start-overlay').addEventListener('click', () => this.startRound());
+        document.getElementById('btn-play-again-win').addEventListener('click', () => this.resetToIdleAndStart());
+        document.getElementById('btn-play-again-lose').addEventListener('click', () => this.resetToIdleAndStart());
+
+        // Bet controls
+        const betInput = document.getElementById('bet-input');
+        betInput.addEventListener('input', () => {
+          const v = Math.max(1, parseFloat(betInput.value) || 1);
+          this.bet = Math.min(v, Math.max(1, this.balance));
+          this.updateHUD();
+        });
+
+        document.querySelectorAll('[data-bet-action]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (this.state === 'ACTIVE') return;
+            const act = btn.dataset.betAction;
+            if (act === 'half') this.bet = Math.max(1, +(this.bet * 0.5).toFixed(2));
+            if (act === 'double') this.bet = Math.min(this.balance || 1, +(this.bet * 2).toFixed(2));
+            betInput.value = this.bet;
+            this.updateHUD();
+          });
+        });
+
+        document.querySelectorAll('[data-bet-preset]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (this.state === 'ACTIVE') return;
+            const preset = parseFloat(btn.dataset.betPreset);
+            this.bet = Math.min(preset, Math.max(1, this.balance));
+            betInput.value = this.bet;
+            this.updateHUD();
+          });
+        });
+
+        // Audio mute toggle
+        document.getElementById('btn-audio').addEventListener('click', () => {
+          this.audio.unlock();
+          this.audio.setMuted(!this.audio.muted);
+          document.getElementById('icon-audio-on').classList.toggle('hidden', this.audio.muted);
+          document.getElementById('icon-audio-off').classList.toggle('hidden', !this.audio.muted);
+          document.getElementById('audio-label').textContent = this.audio.muted ? 'MUTED' : 'SFX ON';
+        });
+
+        // Config modal
+        const modal = document.getElementById('config-modal');
+        document.getElementById('btn-config').addEventListener('click', () => {
+          this.syncConfigUI();
+          modal.classList.remove('hidden');
+        });
+        document.getElementById('btn-close-config').addEventListener('click', () => modal.classList.add('hidden'));
+
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const p = DIFFICULTY_PRESETS[btn.dataset.preset];
+            if (!p) return;
+            document.getElementById('cfg-spawn').value = p.spawnIntervalMs;
+            document.getElementById('cfg-blue').value = p.weights.blue;
+            document.getElementById('cfg-purple').value = p.weights.purple;
+            document.getElementById('cfg-red').value = p.weights.red;
+            document.getElementById('cfg-blue-step').value = p.multipliers.blueStep;
+            document.getElementById('cfg-purple-step').value = p.multipliers.purpleStep;
+            this.config.difficulty = btn.dataset.preset;
+            this.refreshConfigLabels();
+          });
+        });
+
+        ['cfg-spawn', 'cfg-blue', 'cfg-purple', 'cfg-red'].forEach((id) => {
+          document.getElementById(id).addEventListener('input', () => this.refreshConfigLabels());
+        });
+
+        document.getElementById('btn-toggle-json').addEventListener('click', () => {
+          const pre = document.getElementById('cfg-json-view');
+          pre.textContent = JSON.stringify(this.readConfigFromForm(), null, 2);
+          pre.classList.toggle('hidden');
+        });
+
+        document.getElementById('btn-reset-config').addEventListener('click', () => {
+          this.saveConfig(structuredClone(DEFAULT_CONFIG));
+        });
+
+        document.getElementById('btn-save-config').addEventListener('click', () => {
+          this.saveConfig(this.readConfigFromForm());
+          modal.classList.add('hidden');
+        });
+      }
+
+      readConfigFromForm() {
+        return {
+          difficulty: this.config.difficulty || 'standard',
+          spawnIntervalMs: Math.max(200, Number(document.getElementById('cfg-spawn').value) || 620),
+          weights: {
+            blue: Math.max(1, Number(document.getElementById('cfg-blue').value) || 55),
+            purple: Math.max(1, Number(document.getElementById('cfg-purple').value) || 23),
+            red: Math.max(1, Number(document.getElementById('cfg-red').value) || 22)
+          },
+          multipliers: {
+            blueStep: Math.max(0.01, Number(document.getElementById('cfg-blue-step').value) || 0.16),
+            purpleStep: Math.max(0.01, Number(document.getElementById('cfg-purple-step').value) || 0.45),
+            curveExponent: this.config.multipliers?.curveExponent || 1.04
+          }
+        };
+      }
+
+      syncConfigUI() {
+        document.getElementById('cfg-spawn').value = this.config.spawnIntervalMs;
+        document.getElementById('cfg-blue').value = this.config.weights.blue;
+        document.getElementById('cfg-purple').value = this.config.weights.purple;
+        document.getElementById('cfg-red').value = this.config.weights.red;
+        document.getElementById('cfg-blue-step').value = this.config.multipliers.blueStep;
+        document.getElementById('cfg-purple-step').value = this.config.multipliers.purpleStep;
+        this.refreshConfigLabels();
+      }
+
+      refreshConfigLabels() {
+        document.getElementById('cfg-spawn-val').textContent = `${document.getElementById('cfg-spawn').value}ms`;
+        document.getElementById('cfg-blue-val').textContent = document.getElementById('cfg-blue').value;
+        document.getElementById('cfg-purple-val').textContent = document.getElementById('cfg-purple').value;
+        document.getElementById('cfg-red-val').textContent = document.getElementById('cfg-red').value;
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+          const active = btn.dataset.preset === this.config.difficulty;
+          btn.classList.toggle('border-voltBlue', active);
+          btn.classList.toggle('bg-voltBlue/15', active);
+          btn.classList.toggle('text-voltBlue', active);
+          btn.classList.toggle('font-bold', active);
+        });
+      }
+
+      resetRoundState() {
+        this.nodes = [];
+        this.particles = [];
+        this.shockwaves = [];
+        this.trail = [];
+        this.pointerDown = false;
+        this.spawnTimerMs = 0;
+        this.peakMultiplier = 1.0;
+        this.outcome.reset();
+        this.circuit.resetProgression();
+      }
+
+      startRound() {
+        const bet = Math.max(1, Math.min(this.bet, this.balance));
+        if (this.balance < 1) {
+          this.balance = 1000;
+          this.saveBalance();
+        }
+        this.bet = Math.min(bet, this.balance);
+        this.activeBet = this.bet;
+        this.balance = +(this.balance - this.activeBet).toFixed(2);
+        this.saveBalance();
+
+        this.resetRoundState();
+        this.state = 'ACTIVE';
+        this.audio.startRound();
+        this.spawnNode();
+        this.updateHUD();
+      }
+
+      resetToIdleAndStart() {
+        this.startRound();
+      }
+
+      cashout() {
+        if (this.state !== 'ACTIVE') return;
+        this.state = 'CASHED_OUT';
+        const payout = +(this.activeBet * this.outcome.multiplier).toFixed(2);
+        this.balance = +(this.balance + payout).toFixed(2);
+        this.saveBalance();
+
+        this.circuit.triggerShutdown();
+        this.audio.cashout();
+
+        document.getElementById('cashout-payout').textContent = this.formatMoney(payout);
+        document.getElementById('cashout-mult').textContent = `${this.outcome.multiplier.toFixed(2)}x`;
+        document.getElementById('cashout-nodes').textContent = String(this.outcome.nodesCollected);
+        this.updateHUD();
+      }
+
+      triggerOverload() {
+        if (this.state !== 'ACTIVE') return;
+        this.state = 'LOST';
+        this.circuit.triggerOverload();
+        this.audio.overload();
+
+        const flash = document.getElementById('overload-flash');
+        flash.classList.remove('flash-red');
+        void flash.offsetWidth;
+        flash.classList.add('flash-red');
+
+        document.getElementById('lost-bet').textContent = this.formatMoney(this.activeBet);
+        document.getElementById('lost-mult').textContent = `${this.peakMultiplier.toFixed(2)}x`;
+        document.getElementById('lost-nodes').textContent = String(this.outcome.nodesCollected);
+        this.updateHUD();
+      }
+
+      spawnNode() {
+        const type = this.outcome.rollNodeType();
+        const edge = Math.floor(Math.random() * 4);
+        const margin = 46;
+        let x = 0, y = 0;
+        if (edge === 0) { x = Math.random() * this.width; y = -margin; }
+        else if (edge === 1) { x = this.width + margin; y = Math.random() * this.height; }
+        else if (edge === 2) { x = Math.random() * this.width; y = this.height + margin; }
+        else { x = -margin; y = Math.random() * this.height; }
+
+        const targetX = this.width * (0.2 + Math.random() * 0.6);
+        const targetY = this.height * (0.2 + Math.random() * 0.6);
+        const angle = Math.atan2(targetY - y, targetX - x) + (Math.random() - 0.5) * 0.55;
+        const speed = (type === 'red' ? 92 : type === 'purple' ? 112 : 102) + Math.random() * 58;
+
+        this.nodes.push({
+          id: Math.random().toString(36).slice(2),
+          type,
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          radius: type === 'purple' ? 28 : type === 'red' ? 26 : 25,
+          phase: Math.random() * Math.PI * 2,
+          waveAmp: 18 + Math.random() * 28,
+          waveFreq: 1.8 + Math.random() * 2.2,
+          collected: false,
+          age: 0
+        });
+        this.audio.spawnBlip();
+      }
+
+      checkSwipeSegment(a, b) {
+        if (this.state !== 'ACTIVE') return;
+        for (const node of this.nodes) {
+          if (node.collected) continue;
+          // Generous hit radius for smooth arcade feel
+          if (segmentCircleIntersect(a.x, a.y, b.x, b.y, node.x, node.y, node.radius + 12)) {
+            node.collected = true;
+            this.handleNodeCollected(node);
+          }
+        }
+      }
+
+      handleNodeCollected(node) {
+        const res = this.outcome.applyCollection(node.type);
+        if (res.fatal) {
+          this.spawnBurst(node.x, node.y, '#ff2a55', 42, 340);
+          this.shockwaves.push({ x: node.x, y: node.y, r: node.radius, maxR: 220, color: '#ff2a55', alpha: 0.95 });
+          this.triggerOverload();
+          return;
+        }
+
+        this.peakMultiplier = Math.max(this.peakMultiplier, res.multiplier);
+        const color = node.type === 'purple' ? '#b84dff' : '#00d4ff';
+        this.spawnBurst(node.x, node.y, color, node.type === 'purple' ? 30 : 18, node.type === 'purple' ? 270 : 195);
+        this.shockwaves.push({
+          x: node.x,
+          y: node.y,
+          r: node.radius,
+          maxR: node.type === 'purple' ? 165 : 105,
+          color,
+          alpha: 0.85
+        });
+
+        this.circuit.energizeFromPoint(node.x, node.y, node.type, this.width, this.height);
+        this.audio.updateHumIntensity(this.circuit.energyLevel);
+        if (node.type === 'purple') {
+          this.audio.collectPurple(res.multiplier);
+        } else {
+          this.audio.collectBlue(res.multiplier);
+        }
+
+        const multEl = document.getElementById('multiplier-value');
+        multEl.classList.remove('mult-pop');
+        void multEl.offsetWidth;
+        multEl.classList.add('mult-pop');
+
+        this.updateHUD();
+      }
+
+      spawnBurst(x, y, color, count, speed) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const mag = (0.35 + Math.random() * 0.85) * speed;
+          this.particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * mag,
+            vy: Math.sin(angle) * mag,
+            life: 0.4 + Math.random() * 0.4,
+            maxLife: 0.8,
+            size: 1.8 + Math.random() * 3.2,
+            color
+          });
+        }
+      }
+
+      update(dt) {
+        this.elapsed += dt;
+        this.circuit.update(dt);
+
+        // Spawn nodes only during ACTIVE round
+        if (this.state === 'ACTIVE') {
+          this.spawnTimerMs += dt * 1000;
+          if (this.spawnTimerMs >= this.config.spawnIntervalMs) {
+            this.spawnTimerMs = 0;
+            if (this.nodes.length < 16) {
+              this.spawnNode();
+            }
+          }
+        }
+
+        // Move nodes (frozen when CASHED_OUT or LOST)
+        if (this.state === 'ACTIVE' || this.state === 'IDLE') {
+          for (let i = this.nodes.length - 1; i >= 0; i--) {
+            const n = this.nodes[i];
+            if (n.collected) {
+              this.nodes.splice(i, 1);
+              continue;
+            }
+            n.age += dt;
+            const perpX = -n.vy;
+            const perpY = n.vx;
+            const len = Math.hypot(perpX, perpY) || 1;
+            const wave = Math.cos(n.age * n.waveFreq + n.phase) * n.waveAmp * dt;
+            n.x += n.vx * dt + (perpX / len) * wave;
+            n.y += n.vy * dt + (perpY / len) * wave;
+
+            const pad = 120;
+            if (n.x < -pad || n.x > this.width + pad || n.y < -pad || n.y > this.height + pad) {
+              this.nodes.splice(i, 1);
+            }
+          }
+        }
+
+        // Particles
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+          const p = this.particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.94;
+          p.vy *= 0.94;
+          p.life -= dt;
+          if (p.life <= 0) this.particles.splice(i, 1);
+        }
+
+        // Shockwaves
+        for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+          const s = this.shockwaves[i];
+          s.r += (s.maxR - s.r) * Math.min(1, dt * 8);
+          s.alpha -= dt * 2.1;
+          if (s.alpha <= 0) this.shockwaves.splice(i, 1);
+        }
+
+        // Fade swipe trail
+        if (!this.pointerDown && this.trail.length > 0) {
+          this.trail.shift();
+        }
+      }
+
+      drawNode(n) {
+        const ctx = this.ctx;
+        const pulse = 1 + Math.sin(this.elapsed * 6 + n.phase) * 0.1;
+
+        ctx.save();
+        ctx.translate(n.x, n.y);
+
+        if (n.type === 'blue') {
+          const g = ctx.createRadialGradient(0, 0, 2, 0, 0, n.radius * 1.9);
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(0.35, '#00d4ff');
+          g.addColorStop(1, 'rgba(0, 212, 255, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, n.radius * 1.9 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Orbiting sparks
+          for (let k = 0; k < 3; k++) {
+            const a = this.elapsed * 3.8 + n.phase + (k * Math.PI * 2) / 3;
+            ctx.fillStyle = '#e0f7ff';
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * (n.radius + 7), Math.sin(a) * (n.radius + 7), 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (n.type === 'purple') {
+          const g = ctx.createRadialGradient(0, 0, 3, 0, 0, n.radius * 2.1);
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(0.38, '#b84dff');
+          g.addColorStop(1, 'rgba(184, 77, 255, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, n.radius * 2.1 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Rotating energy ring
+          ctx.rotate(this.elapsed * 2.6 + n.phase);
+          ctx.strokeStyle = 'rgba(232, 180, 255, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.arc(0, 0, n.radius + 6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          // RED UNSTABLE
+          const flicker = 0.75 + Math.random() * 0.35;
+          const g = ctx.createRadialGradient(0, 0, 2, 0, 0, n.radius * 2.05 * flicker);
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(0.32, '#ff2a55');
+          g.addColorStop(1, 'rgba(255, 42, 85, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, n.radius * 2.05 * flicker, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Warning reticle brackets
+          ctx.strokeStyle = 'rgba(255, 80, 110, 0.9)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, n.radius + 5, -0.4, 0.4);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, n.radius + 5, Math.PI - 0.4, Math.PI + 0.4);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      drawSwipeTrail() {
+        if (this.trail.length < 2) return;
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Outer electric discharge glow
+        ctx.beginPath();
+        ctx.moveTo(this.trail[0].x, this.trail[0].y);
+        for (let i = 1; i < this.trail.length; i++) {
+          const jitter = (Math.random() - 0.5) * 4.5;
+          ctx.lineTo(this.trail[i].x + jitter, this.trail[i].y + jitter);
+        }
+        ctx.strokeStyle = this.circuit.energyLevel > 0.55 ? 'rgba(184, 77, 255, 0.72)' : 'rgba(0, 212, 255, 0.78)';
+        ctx.lineWidth = 9;
+        ctx.shadowColor = this.circuit.energyLevel > 0.55 ? '#b84dff' : '#00d4ff';
+        ctx.shadowBlur = 22;
+        ctx.stroke();
+
+        // Crisp white arc core
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      render() {
+        const ctx = this.ctx;
+        ctx.clearRect(0, 0, this.width, this.height);
+
+        this.circuit.draw(ctx, this.width, this.height, this.elapsed);
+
+        for (const s of this.shockwaves) {
+          ctx.save();
+          ctx.strokeStyle = s.color;
+          ctx.globalAlpha = Math.max(0, s.alpha);
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (this.state === 'ACTIVE') {
+          for (const n of this.nodes) {
+            if (!n.collected) this.drawNode(n);
+          }
+        }
+
+        for (const p of this.particles) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        this.drawSwipeTrail();
+      }
+
+      loop(now) {
+        const dt = Math.min(0.05, (now - this.lastFrameTime) / 1000);
+        this.lastFrameTime = now;
+        this.update(dt);
+        this.render();
+        requestAnimationFrame((t) => this.loop(t));
+      }
+
+      formatMoney(v) {
+        return '$' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      updateHUD() {
+        const mult = this.state === 'ACTIVE' ? this.outcome.multiplier : (this.state === 'IDLE' ? 1.0 : this.outcome.multiplier);
+        const baseBet = this.state === 'ACTIVE' ? this.activeBet : this.bet;
+        const potential = baseBet * mult;
+
+        const multEl = document.getElementById('multiplier-value');
+        multEl.textContent = `${mult.toFixed(2)}x`;
+        multEl.className = 'font-mono text-xl sm:text-3xl font-extrabold tracking-tight leading-tight ' +
+          (mult >= 2.5 ? 'text-voltPurple neon-text-purple' : 'text-voltBlue neon-text-blue');
+
+        document.getElementById('hud-balance').textContent = this.formatMoney(this.balance);
+        document.getElementById('hud-payout').textContent = this.formatMoney(potential);
+
+        document.getElementById('idle-balance').textContent = this.formatMoney(this.balance);
+        document.getElementById('idle-bet').textContent = this.formatMoney(this.bet);
+        document.getElementById('idle-payout').textContent = this.formatMoney(this.bet);
+
+        const primaryBtn = document.getElementById('btn-primary-action');
+        if (this.state === 'ACTIVE') {
+          primaryBtn.textContent = `CASH OUT ${this.formatMoney(potential)}`;
+          primaryBtn.className = 'w-full btn-cashout rounded-xl px-5 py-3 font-mono text-xs sm:text-sm font-black tracking-[0.14em] text-white uppercase transition active:scale-[0.98]';
+        } else {
+          primaryBtn.textContent = 'START';
+          primaryBtn.className = 'w-full btn-start rounded-xl px-6 py-3 font-mono text-sm font-black tracking-[0.16em] text-white uppercase transition active:scale-[0.98]';
+        }
+
+        // Disable bet editing during active round
+        const active = this.state === 'ACTIVE';
+        document.getElementById('bet-input').disabled = active;
+        document.querySelectorAll('.bet-ctrl').forEach((b) => { b.disabled = active; });
+
+        // Overlays
+        document.getElementById('card-idle').classList.toggle('hidden', this.state !== 'IDLE');
+        document.getElementById('card-cashout').classList.toggle('hidden', this.state !== 'CASHED_OUT');
+        document.getElementById('card-lost').classList.toggle('hidden', this.state !== 'LOST');
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      window.voltageGame = new VoltageGame();
+    });
+  </script>
+</body>
+</html>
